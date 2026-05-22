@@ -1,0 +1,6 @@
+{
+  "name": "Smart IoT Lamp Dashboard",
+  "description": "A single-page vanilla Dashboard for ESP32 connecting over MQTT (HiveMQ) featuring lamp controls, temperature monitoring, and a dark purple/grey aesthetic.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

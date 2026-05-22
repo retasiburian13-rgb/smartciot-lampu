@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart IoT Lamp Dashboard</title>
+    <!-- Include MQTT.js from CDN as requested -->
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+        :root {
+            /* Elegant dark modern theme with purple/grey accents */
+            --bg-color: #0f111a;
+            --card-bg: #1a1d27;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-grey: #64748b;
+            --accent-purple: #a855f7;
+            --border-color: #2b3041;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            min-height: 100vh;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1200px;
+            display: grid;
+            gap: 24px;
+            grid-template-columns: 1fr;
+            align-content: start;
+        }
+
+        @media(min-width: 900px) {
+            .container { grid-template-columns: 2fr 1fr; }
+        }
+
+        .panel {
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 24px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        h1 { margin: 0; font-size: 1.8rem; font-weight: 700; background: linear-gradient(90deg, var(--accent-purple), var(--accent-grey)); -webkit-background-clip: text; color: transparent; }
+        h2 { margin: 0 0 16px 0; font-size: 1.3rem; font-weight: 600; color: var(--text-main); }
+        h3 { margin: 0; font-size: 1.1rem; font-weight: 500; }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9rem;
+            background: rgba(255, 255, 255, 0.05);
+            padding: 8px 16px;
+            border-radius: 30px;
+            border: 1px solid var(--border-color);
+            font-weight: 500;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #f59e0b;
+        }
+        .status-dot.online { background: var(--accent-purple); box-shadow: 0 0 10px var(--accent-purple); }
+        .status-dot.offline { background: var(--accent-grey); box-shadow: 0 0 10px var(--accent-grey); }
+
+        .sensor-panel {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .sensor-card {
+            background: rgba(0,0,0,0.2);
+            border-radius: 16px;
+            padding: 24px;
+            border: 1px solid var(--border-color);
+            text-align: left;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .sensor-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; height: 3px;
+            background: var(--accent-purple);
+            opacity: 0.5;
+        }
+        .sensor-card:nth-child(2)::before {
+            background: var(--accent-grey);
+        }
+
+        .sensor-label { color: var(--text-muted); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
+        .sensor-value { font-size: 2.2rem; font-weight: 700; margin-top: 8px; color: var(--text-main); }
+
+        .master-controls {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 14px 20px;
+            border: none;
+            border-radius: 12px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #fff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+        }
+        .btn-purple { background: linear-gradient(135deg, #a855f7 0%, #9333ea 100%); box-shadow: 0 4px 15px rgba(168, 85, 247, 0.2); }
+        .btn-purple:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(168, 85, 247, 0.3); }
+        .btn-grey { background: linear-gradient(135deg, #64748b 0%, #475569 100%); box-shadow: 0 4px 15px rgba(100, 116, 139, 0.2); }
+        .btn-grey:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(100, 116, 139, 0.3); }
+
+        .lamps-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .lamp-card {
+            background: rgba(0,0,0,0.2);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            transition: all 0.3s;
+        }
+        .lamp-card.is-on { border-color: rgba(168, 85, 247, 0.4); background: rgba(168, 85, 247, 0.03); box-shadow: inset 0 0 20px rgba(168, 85, 247, 0.05); }
+        
+        .lamp-header { display: flex; justify-content: space-between; align-items: flex-start; }
+        .lamp-icon { width: 36px; height: 36px; border-radius: 10px; background: rgba(255,255,255,0.05); display: flex; justify-content: center; align-items: center; color: var(--text-muted); transition: all 0.3s; }
+        .lamp-card.is-on .lamp-icon { background: rgba(168, 85, 247, 0.2); color: var(--accent-purple); }
+
+        .lamp-info p { margin: 5px 0 0 0; color: var(--text-muted); font-size: 0.85rem; font-weight: 500;}
+        
+        .lamp-footer { display: flex; justify-content: space-between; align-items: center; }
+
+        .switch { position: relative; display: inline-block; width: 52px; height: 28px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.1); transition: .4s; border-radius: 34px; border: 1px solid var(--border-color); }
+        .slider:before { position: absolute; content: ""; height: 20px; width: 20px; left: 3px; bottom: 3px; background-color: var(--text-muted); transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: rgba(168, 85, 247, 0.2); border-color: var(--accent-purple); }
+        input:checked + .slider:before { transform: translateX(24px); background-color: var(--accent-purple); box-shadow: 0 0 10px var(--accent-purple); }
+
+        .variant-buttons { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+        .btn-outline { background: transparent; border: 1px solid rgba(168, 85, 247, 0.3); color: var(--accent-purple); padding: 12px; border-radius: 12px; cursor: pointer; font-weight: 600; transition: all 0.2s; font-size: 0.9rem; }
+        .btn-outline:hover { background: rgba(168, 85, 247, 0.1); border-color: var(--accent-purple); }
+        .btn-outline-grey { background: transparent; border: 1px solid rgba(100, 116, 139, 0.3); color: var(--accent-grey); padding: 12px; border-radius: 12px; cursor: pointer; font-weight: 600; transition: all 0.2s; font-size: 0.9rem; }
+        .btn-outline-grey:hover { background: rgba(100, 116, 139, 0.1); border-color: var(--accent-grey); }
+
+        .main-content { display: flex; flex-direction: column; gap: 24px; }
+
+        .log-container { background: rgba(0,0,0,0.3); border-radius: 16px; padding: 16px; min-height: 300px; height: calc(100% - 40px); overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.85rem; border: 1px solid var(--border-color); }
+        .log-entry { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.03); line-height: 1.4; }
+        .log-entry:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+        .log-time { color: var(--text-muted); font-size: 0.75rem; }
+        .log-topic { color: var(--accent-purple); font-size: 0.75rem; border: 1px solid rgba(168, 85, 247, 0.3); border-radius: 4px; padding: 2px 6px; margin: 0 6px; background: rgba(168, 85, 247, 0.05); }
+        .log-msg { color: #cbd5e1; }
+        .log-topic.system { color: var(--accent-grey); border-color: rgba(100, 116, 139, 0.3); background: rgba(100, 116, 139, 0.05); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Main Controls Panel -->
+        <div class="panel main-content">
+            <header>
+                <h1>Smart IoT Dashboard</h1>
+                <div class="status">
+                    <span class="status-dot" id="connection-dot"></span>
+                    <span id="connection-status">Connecting...</span>
+                </div>
+            </header>
+
+            <section class="master-controls">
+                <button class="btn btn-purple" onclick="publishAll('on')">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+                    Semua ON
+                </button>
+                <button class="btn btn-grey" onclick="publishAll('off')">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
+                    Semua OFF
+                </button>
+            </section>
+
+            <section class="sensor-panel">
+                <div class="sensor-card">
+                    <div class="sensor-label">Suhu (Temperature)</div>
+                    <div class="sensor-value" id="temp-val">-- C</div>
+                </div>
+                <div class="sensor-card">
+                    <div class="sensor-label">Kelembapan (Humidity)</div>
+                    <div class="sensor-value" id="hum-val">-- %</div>
+                </div>
+            </section>
+
+            <section class="lamps-grid">
+                <!-- Lamp 1 -->
+                <div class="lamp-card" id="lamp-card-1">
+                    <div class="lamp-header">
+                        <div class="lamp-info">
+                            <h3>Lampu 1</h3>
+                            <p id="lamp-status-1">OFF</p>
+                        </div>
+                        <div class="lamp-icon">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.9 1.2 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
+                        </div>
+                    </div>
+                    <div class="lamp-footer">
+                        <span class="sensor-label" style="font-size: 0.75rem;">POWER STATE</span>
+                        <label class="switch">
+                            <input type="checkbox" id="lamp-switch-1" onchange="toggleLamp(1)">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+                <!-- Lamp 2 -->
+                <div class="lamp-card" id="lamp-card-2">
+                    <div class="lamp-header">
+                        <div class="lamp-info">
+                            <h3>Lampu 2</h3>
+                            <p id="lamp-status-2">OFF</p>
+                        </div>
+                        <div class="lamp-icon">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.9 1.2 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
+                        </div>
+                    </div>
+                    <div class="lamp-footer">
+                        <span class="sensor-label" style="font-size: 0.75rem;">POWER STATE</span>
+                        <label class="switch">
+                            <input type="checkbox" id="lamp-switch-2" onchange="toggleLamp(2)">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+                <!-- Lamp 3 -->
+                <div class="lamp-card" id="lamp-card-3">
+                    <div class="lamp-header">
+                        <div class="lamp-info">
+                            <h3>Lampu 3</h3>
+                            <p id="lamp-status-3">OFF</p>
+                        </div>
+                        <div class="lamp-icon">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.9 1.2 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
+                        </div>
+                    </div>
+                    <div class="lamp-footer">
+                        <span class="sensor-label" style="font-size: 0.75rem;">POWER STATE</span>
+                        <label class="switch">
+                            <input type="checkbox" id="lamp-switch-3" onchange="toggleLamp(3)">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+                <!-- Lamp 4 -->
+                <div class="lamp-card" id="lamp-card-4">
+                    <div class="lamp-header">
+                        <div class="lamp-info">
+                            <h3>Lampu 4</h3>
+                            <p id="lamp-status-4">OFF</p>
+                        </div>
+                        <div class="lamp-icon">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.9 1.2 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
+                        </div>
+                    </div>
+                    <div class="lamp-footer">
+                        <span class="sensor-label" style="font-size: 0.75rem;">POWER STATE</span>
+                        <label class="switch">
+                            <input type="checkbox" id="lamp-switch-4" onchange="toggleLamp(4)">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+            </section>
+
+            <section>
+                <h2>Effects / Variasi</h2>
+                <div class="variant-buttons">
+                    <button class="btn-outline" onclick="publishVariant('variant1')">Variant 1</button>
+                    <button class="btn-outline" onclick="publishVariant('variant2')">Variant 2</button>
+                    <button class="btn-outline-grey" onclick="publishVariant('variant_stop')">Stop Variant</button>
+                </div>
+            </section>
+        </div>
+
+        <!-- Activity Log Panel -->
+        <div class="panel">
+            <h2>Activity Log</h2>
+            <div class="log-container" id="log-container">
+                <!-- Logs will be dynamically inserted here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Application Logic -->
+    <script>
+        const brokerUrl = 'wss://broker.hivemq.com:8884/mqtt';
+        const relayTopic = 'smarthome/relay';
+        const sensorTopic = 'smarthome/sensor';
+
+        const options = {
+            keepalive: 60,
+            clientId: 'webclient_' + Math.random().toString(16).substr(2, 8),
+            protocolId: 'MQTT',
+            protocolVersion: 4,
+            clean: true,
+            reconnectPeriod: 2000,
+            connectTimeout: 30 * 1000,
+        };
+
+        function addLog(msg, topic = '') {
+            const logBox = document.getElementById('log-container');
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            const time = new Date().toLocaleTimeString();
+            
+            let topicClass = topic ? 'log-topic' : 'log-topic system';
+            let topicHtml = `<span class="${topicClass}">${topic || 'SYSTEM'}</span>`;
+            
+            entry.innerHTML = `<div><span class="log-time">${time}</span> ${topicHtml}</div><div class="log-msg" style="margin-top: 4px;">${msg}</div>`;
+            logBox.prepend(entry);
+        }
+
+        addLog('Connecting to MQTT broker...');
+        const client = mqtt.connect(brokerUrl, options);
+
+        client.on('connect', () => {
+            document.getElementById('connection-status').innerText = 'Online';
+            document.getElementById('connection-status').style.color = 'var(--text-main)';
+            document.getElementById('connection-dot').className = 'status-dot online';
+            addLog('Connected to HiveMQ public broker');
+            
+            client.subscribe(sensorTopic, (err) => {
+                if (!err) addLog('Subscribed effectively', sensorTopic);
+                else addLog('Failed to subscribe: ' + err, 'ERROR');
+            });
+            client.subscribe(relayTopic, (err) => {
+                if (!err) addLog('Subscribed effectively', relayTopic);
+                else addLog('Failed to subscribe: ' + err, 'ERROR');
+            });
+        });
+
+        client.on('reconnect', () => {
+            document.getElementById('connection-status').innerText = 'Reconnecting...';
+            document.getElementById('connection-dot').className = 'status-dot offline';
+        });
+
+        client.on('offline', () => {
+            document.getElementById('connection-status').innerText = 'Offline';
+            document.getElementById('connection-status').style.color = 'var(--text-muted)';
+            document.getElementById('connection-dot').className = 'status-dot offline';
+            addLog('Disconnected from broker');
+        });
+
+        client.on('error', (error) => {
+            addLog('Connection error: ' + error.message, 'ERROR');
+        });
+
+        client.on('message', (topic, message) => {
+            const msg = message.toString();
+            addLog(msg, topic);
+            
+            if (topic === sensorTopic) {
+                // Parse format: "Suhu: 27.5C | Kelembapan: 65.2%"
+                try {
+                    const parts = msg.split('|');
+                    if (parts.length >= 2) {
+                        const temp = parts[0].split(':')[1]?.trim() || parts[0].trim();
+                        const hum = parts[1].split(':')[1]?.trim() || parts[1].trim();
+                        document.getElementById('temp-val').innerText = temp;
+                        document.getElementById('hum-val').innerText = hum;
+                    } else {
+                        // Fallback processing
+                        if (msg.toLowerCase().includes('suhu') || msg.toLowerCase().includes('temp')) {
+                           document.getElementById('temp-val').innerText = msg;
+                        }
+                    }
+                } catch(e) {
+                    console.error("Error parsing sensor data:", e);
+                }
+            } else if (topic === relayTopic) {
+                // Sync UI if commands are received from other clients or hardware confirmation
+                for (let i = 1; i <= 4; i++) {
+                    if (msg === `relay${i}_on`) {
+                        updateLampUI(i, true);
+                    } else if (msg === `relay${i}_off`) {
+                        updateLampUI(i, false);
+                    }
+                }
+                if (msg === 'all_on') {
+                    for(let i=1; i<=4; i++) updateLampUI(i, true);
+                } else if (msg === 'all_off') {
+                    for(let i=1; i<=4; i++) updateLampUI(i, false);
+                }
+            }
+        });
+
+        function publishCmd(cmd) {
+            if (client.connected) {
+                client.publish(relayTopic, cmd);
+                addLog(`Published command = ${cmd}`, relayTopic);
+            } else {
+                addLog(`Cannot publish '${cmd}'. Device Offline.`, 'SYSTEM');
+            }
+        }
+
+        function toggleLamp(id) {
+            const isChecked = document.getElementById(`lamp-switch-${id}`).checked;
+            const cmd = isChecked ? `relay${id}_on` : `relay${id}_off`;
+            publishCmd(cmd);
+            updateLampUI(id, isChecked); // Optimistic UI update
+        }
+
+        function updateLampUI(id, isOn) {
+            const card = document.getElementById(`lamp-card-${id}`);
+            const toggle = document.getElementById(`lamp-switch-${id}`);
+            const status = document.getElementById(`lamp-status-${id}`);
+            
+            if (isOn) {
+                card.classList.add('is-on');
+                status.innerText = 'ON';
+                status.style.color = 'var(--accent-purple)';
+                toggle.checked = true;
+            } else {
+                card.classList.remove('is-on');
+                status.innerText = 'OFF';
+                status.style.color = 'var(--text-muted)';
+                toggle.checked = false;
+            }
+        }
+
+        function publishAll(state) {
+            const cmd = state === 'on' ? 'all_on' : 'all_off';
+            publishCmd(cmd);
+            for (let i = 1; i <= 4; i++) {
+                updateLampUI(i, state === 'on');
+            }
+        }
+
+        function publishVariant(v) {
+            publishCmd(v);
+        }
+    </script>
+</body>
+</html>
